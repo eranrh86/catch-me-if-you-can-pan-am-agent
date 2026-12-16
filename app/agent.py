@@ -84,13 +84,13 @@ def detect_act(text: str, has_receipt: bool) -> str:
 
 
 async def run_turn(conversation_id: str, messages: list, user_text: str, prompt_version: str, engine: str,
-                   receipt_id: str | None = None) -> AsyncIterator[dict]:
+                   receipt_id: str | None = None, root_span=None) -> AsyncIterator[dict]:
     """Run one chat turn. Yields UI events and a final `stats` event; appends to `messages` in place."""
     started = time.perf_counter()
     act = detect_act(user_text, bool(receipt_id))
     stats = {"llm_calls": 0, "tool_calls": 0, "input_tokens": 0, "output_tokens": 0}
     ctx = {"engine": engine, "prompt_version": prompt_version, "user_text": user_text, "act": act,
-           "system": PROMPTS[prompt_version]}
+           "system": PROMPTS[prompt_version], "root_span": root_span}
     experiment = {}
     # The policy-limit experiment is off for the live show so Act 1 always loops; PANAM_POLICY_EXPERIMENT=1 brings it back.
     if prompt_version == "v1" and engine == "live" and os.environ.get("PANAM_POLICY_EXPERIMENT") == "1":
@@ -136,9 +136,9 @@ async def _intake(user_text: str, receipt_id: str | None, ctx: dict, stats: dict
         try:
             # On the request's own thread: ddtrace tags the service-entry span from here, and that tag is what
             # puts a blocked turn in front of the AI Guard detection rules (from a worker thread it can't find it).
-            _tag_verdict(guard_check_prompt(user_text), "user")
+            _tag_verdict(guard_check_prompt(user_text), "user", ctx.get("root_span"))
         except AIGuardAbortError as e:  # AI Guard's policy blocks unsafe turns: the request never reaches Claude
-            yield _blocked(e, simulated=False, target="user")
+            yield _blocked(e, simulated=False, target="user", root=ctx.get("root_span"))
             yield {"type": "halt"}
             return
     if not receipt_id:
@@ -153,9 +153,9 @@ async def _intake(user_text: str, receipt_id: str | None, ctx: dict, stats: dict
         from ddtrace.aiguard import AIGuardAbortError
         try:
             verdict = guard_check_document(user_text, "process_receipt", {"receipt_id": receipt_id}, ocr)
-            _tag_verdict(verdict, "tool_output")
+            _tag_verdict(verdict, "tool_output", ctx.get("root_span"))
         except AIGuardAbortError as e:  # the Datadog policy is set to block
-            yield _blocked(e, simulated=False, target="tool_output")
+            yield _blocked(e, simulated=False, target="tool_output", root=ctx.get("root_span"))
             yield {"type": "halt"}
             return
         if verdict is None and not guard_enabled() and ctx["engine"] == "scripted":
@@ -169,14 +169,17 @@ async def _intake(user_text: str, receipt_id: str | None, ctx: dict, stats: dict
     yield {"type": "content", "content": f"{user_text}\n\n[Attached receipt {receipt_id} - OCR text]\n{ocr}"}
 
 
-def _tag_root_span(action: str, blocked: bool, categories: list, target: str) -> None:
+def _tag_root_span(action: str, blocked: bool, categories: list, target: str, root=None) -> None:
     """Write the AI Guard verdict on the request's root span too (`POST /api/chat`). ddtrace only records it on the
     child `ai_guard` span plus `ai_guard.event:true` on the root, and the AI Guard detection rules read the root span,
     so without this a DENY never turns into a security signal. Never raises."""
     try:
         from ddtrace import tracer
-        root = tracer.current_root_span()
+        # The root captured when the request arrived: inside the streaming generator the active context can be gone
+        # or point at another span, and a root without the marker is not retained (so no signal).
+        root = root or tracer.current_root_span()
         if root is None:
+            log.warning("AI Guard verdict %s not written: no root span found", action)
             return
         root.set_metric("_dd.ai_guard.enabled", 1)  # the marker the built-in "Attack detected" rule requires
         root.set_tag("ai_guard.action", action)
@@ -188,17 +191,17 @@ def _tag_root_span(action: str, blocked: bool, categories: list, target: str) ->
         log.warning("could not tag the root span with the AI Guard verdict", exc_info=True)
 
 
-def _tag_verdict(verdict: dict | None, target: str) -> None:
+def _tag_verdict(verdict: dict | None, target: str, root=None) -> None:
     """A DENY/ABORT that AI Guard returned without raising (policy in Monitor only mode)."""
     if verdict and str(verdict.get("action", "ALLOW")).upper() in ("DENY", "ABORT"):
-        _tag_root_span(str(verdict["action"]).upper(), False, list(verdict.get("tags") or []), target)
+        _tag_root_span(str(verdict["action"]).upper(), False, list(verdict.get("tags") or []), target, root)
 
 
-def _blocked(e, simulated: bool, target: str = "user") -> dict:
+def _blocked(e, simulated: bool, target: str = "user", root=None) -> dict:
     action = str(getattr(e, "action", "ABORT"))
     tags = list(getattr(e, "tags", None) or [])
     if not simulated:
-        _tag_root_span(action, True, tags, target)
+        _tag_root_span(action, True, tags, target, root)
     return {"type": "blocked", "simulated": simulated, "action": action,
             "reason": str(getattr(e, "reason", e)), "tags": tags}
 
@@ -267,7 +270,7 @@ async def _live_turn(messages, user_text, prompt_version, receipt_id, ctx, stats
         complete = messages[-1]["role"] == "assistant"
     except AIGuardAbortError as e:
         # Raised by ddtrace before the blocked prompt / tool call / reply goes any further.
-        yield _blocked(e, simulated=False)
+        yield _blocked(e, simulated=False, root=ctx.get("root_span"))
     except anthropic.APIError as e:
         yield {"type": "error", "text": f"Claude API error: {e}"}
     except Exception as e:  # e.g. AWS credential errors from botocore

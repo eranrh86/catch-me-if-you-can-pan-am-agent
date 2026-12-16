@@ -128,9 +128,13 @@ async def chat(body: ChatIn) -> StreamingResponse:
         conversations.pop(next(iter(conversations)))
     messages = conversations.setdefault(cid, [])
 
+    from ddtrace import tracer
+    root_span = tracer.current_root_span()  # captured here, in the request's own context, for the AI Guard tags
+
     async def stream():
         yield f"data: {json.dumps({'type': 'conversation', 'id': cid})}\n\n"
-        async for event in run_turn(cid, messages, body.message[:8000], body.prompt_version, engine, receipt_id):
+        async for event in run_turn(cid, messages, body.message[:8000], body.prompt_version, engine, receipt_id,
+                                    root_span=root_span):
             yield f"data: {json.dumps(event, default=str)}\n\n"
         yield "data: {\"type\": \"done\"}\n\n"
 
