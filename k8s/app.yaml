@@ -37,6 +37,7 @@ spec:
         tags.datadoghq.com/env: demo
         tags.datadoghq.com/version: "${VERSION}"
       annotations:
+        karpenter.sh/do-not-disrupt: "true"  # the only replica holds sessions in memory: no consolidation mid-demo
         ad.datadoghq.com/pan-am-agent.logs: '[{"source":"python","service":"pan-am-agent"}]'
     spec:
       serviceAccountName: pan-am-agent
