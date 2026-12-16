@@ -4,3 +4,4 @@ terraform/.terraform/
 terraform/*.tfstate*
 .app-password
 .DS_Store
+AI_GUARD_SIGNALS_ESCALATION.md
