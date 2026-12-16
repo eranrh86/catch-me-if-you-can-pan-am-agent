@@ -178,6 +178,7 @@ def _tag_root_span(action: str, blocked: bool, categories: list, target: str) ->
         root = tracer.current_root_span()
         if root is None:
             return
+        root.set_metric("_dd.ai_guard.enabled", 1)  # the marker the built-in "Attack detected" rule requires
         root.set_tag("ai_guard.action", action)
         root.set_tag("ai_guard.blocked", "true" if blocked else "false")
         root.set_tag("ai_guard.attack_categories", ",".join(categories))
