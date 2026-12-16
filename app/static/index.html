@@ -167,6 +167,28 @@
     .fin { right: 8px; }
   }
 </style>
+<!-- Datadog RUM: sessions, resources, long tasks and replay; the /api/chat calls link to the APM traces of pan-am-agent -->
+<script src="https://www.datadoghq-browser-agent.com/us1/v6/datadog-rum.js"></script>
+<script>
+  if (window.DD_RUM) {
+    window.DD_RUM.init({
+      applicationId: 'ff4657b7-73f9-439b-988e-a4de34b36ffd',
+      clientToken: 'pub54a6185579c65c453a5a3f45d88af8a7',  // public browser token, safe to ship
+      remoteConfiguration: { id: '0c92f395-6957-4e3e-99a9-be1b46bd19b5' },
+      site: 'datadoghq.com',
+      service: 'pan-am-agent-web',
+      env: 'demo',
+      version: '20261216',
+      sessionSampleRate: 100,
+      sessionReplaySampleRate: 20,
+      trackResources: true,
+      trackUserInteractions: true,
+      trackLongTasks: true,
+      allowedTracingUrls: [{ match: window.location.origin, propagatorTypes: ['datadog', 'tracecontext'] }],
+      defaultPrivacyLevel: 'mask-user-input',  // the sign-in password is never recorded
+    });
+  }
+</script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
