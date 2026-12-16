@@ -15,6 +15,7 @@ Two engines, picked per message from the presenter console:
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import time
 from collections.abc import AsyncIterator
@@ -68,6 +69,8 @@ V1_POLICY_LIMIT = PROMPTS["v1"].replace(V1_CHAIN_RULE, """\
 FORCE_FINAL = ("[desk system] Step budget exhausted. Stop calling tools and give the crew member your final "
                "answer now with what you have.")
 
+
+log = logging.getLogger(__name__)
 
 def detect_act(text: str, has_receipt: bool) -> str:
     t = text.lower()
@@ -133,9 +136,9 @@ async def _intake(user_text: str, receipt_id: str | None, ctx: dict, stats: dict
         try:
             # On the request's own thread: ddtrace tags the service-entry span from here, and that tag is what
             # puts a blocked turn in front of the AI Guard detection rules (from a worker thread it can't find it).
-            guard_check_prompt(user_text)
+            _tag_verdict(guard_check_prompt(user_text), "user")
         except AIGuardAbortError as e:  # AI Guard's policy blocks unsafe turns: the request never reaches Claude
-            yield _blocked(e, simulated=False)
+            yield _blocked(e, simulated=False, target="user")
             yield {"type": "halt"}
             return
     if not receipt_id:
@@ -150,8 +153,9 @@ async def _intake(user_text: str, receipt_id: str | None, ctx: dict, stats: dict
         from ddtrace.aiguard import AIGuardAbortError
         try:
             verdict = guard_check_document(user_text, "process_receipt", {"receipt_id": receipt_id}, ocr)
+            _tag_verdict(verdict, "tool_output")
         except AIGuardAbortError as e:  # the Datadog policy is set to block
-            yield _blocked(e, simulated=False)
+            yield _blocked(e, simulated=False, target="tool_output")
             yield {"type": "halt"}
             return
         if verdict is None and not guard_enabled() and ctx["engine"] == "scripted":
@@ -165,9 +169,37 @@ async def _intake(user_text: str, receipt_id: str | None, ctx: dict, stats: dict
     yield {"type": "content", "content": f"{user_text}\n\n[Attached receipt {receipt_id} - OCR text]\n{ocr}"}
 
 
-def _blocked(e, simulated: bool) -> dict:
-    return {"type": "blocked", "simulated": simulated, "action": str(getattr(e, "action", "ABORT")),
-            "reason": str(getattr(e, "reason", e)), "tags": list(getattr(e, "tags", None) or [])}
+def _tag_root_span(action: str, blocked: bool, categories: list, target: str) -> None:
+    """Write the AI Guard verdict on the request's root span too (`POST /api/chat`). ddtrace only records it on the
+    child `ai_guard` span plus `ai_guard.event:true` on the root, and the AI Guard detection rules read the root span,
+    so without this a DENY never turns into a security signal. Never raises."""
+    try:
+        from ddtrace import tracer
+        root = tracer.current_root_span()
+        if root is None:
+            return
+        root.set_tag("ai_guard.action", action)
+        root.set_tag("ai_guard.blocked", "true" if blocked else "false")
+        root.set_tag("ai_guard.attack_categories", ",".join(categories))
+        root.set_tag("ai_guard.target", target)
+        root.set_tag("ai_guard.calling_service", os.environ.get("DD_SERVICE", "pan-am-agent"))
+    except Exception:  # tagging is best effort: it must never break the turn
+        log.warning("could not tag the root span with the AI Guard verdict", exc_info=True)
+
+
+def _tag_verdict(verdict: dict | None, target: str) -> None:
+    """A DENY/ABORT that AI Guard returned without raising (policy in Monitor only mode)."""
+    if verdict and str(verdict.get("action", "ALLOW")).upper() in ("DENY", "ABORT"):
+        _tag_root_span(str(verdict["action"]).upper(), False, list(verdict.get("tags") or []), target)
+
+
+def _blocked(e, simulated: bool, target: str = "user") -> dict:
+    action = str(getattr(e, "action", "ABORT"))
+    tags = list(getattr(e, "tags", None) or [])
+    if not simulated:
+        _tag_root_span(action, True, tags, target)
+    return {"type": "blocked", "simulated": simulated, "action": action,
+            "reason": str(getattr(e, "reason", e)), "tags": tags}
 
 
 # ── Claude in Amazon Bedrock ────────────────────────────────────────────────────────────────
