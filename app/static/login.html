@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pan Am Crew Sign-in</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 200'%3E%3Cdefs%3E%3CclipPath id='d'%3E%3Ccircle cx='100' cy='100' r='94'/%3E%3C/clipPath%3E%3C/defs%3E%3Ccircle cx='100' cy='100' r='99' fill='%23fff'/%3E%3Ccircle cx='100' cy='100' r='94' fill='%230063b2'/%3E%3Cg clip-path='url(%23d)' fill='none' stroke='%23fff' stroke-width='11'%3E%3Cline x1='100' y1='0' x2='100' y2='200'/%3E%3Cellipse cx='100' cy='100' rx='42' ry='98'/%3E%3Cellipse cx='100' cy='100' rx='78' ry='98'/%3E%3Cpath d='M-5 52 Q100 26 205 52'/%3E%3Cpath d='M-5 148 Q100 174 205 148'/%3E%3C/g%3E%3Crect x='0' y='78' width='200' height='44' fill='%23fff' clip-path='url(%23d)'/%3E%3Crect x='0' y='86' width='200' height='28' fill='%230063b2' clip-path='url(%23d)'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --blue: #0063b2; --night: #003a6b; --ink: #0d2a4a; --muted: #3f5f84; --line: #cfe0f1; --tint: #eef5fc; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 16px; background: var(--blue);
+         font-family: "Helvetica Neue", Helvetica, "Archivo", Arial, sans-serif; color: var(--ink); }
+  .pass { width: min(440px, 100%); background: #fff; border-radius: 10px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,30,70,.35); }
+  .top { background: #fff; padding: 22px 24px 14px; display: flex; gap: 14px; align-items: center; border-bottom: 2px dashed var(--line); }
+  .top b { font-size: 30px; font-weight: 800; display: block; line-height: 1; }
+  .top span { font: 600 11px "IBM Plex Mono", monospace; letter-spacing: .18em; color: var(--muted); }
+  form { padding: 20px 24px 24px; display: grid; gap: 14px; }
+  label { font: 600 11px "IBM Plex Mono", monospace; letter-spacing: .14em; color: var(--muted); display: grid; gap: 6px; }
+  input { font: 18px "IBM Plex Mono", monospace; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
+  input:focus { outline: 2px solid var(--blue); border-color: transparent; }
+  button { font: 700 18px inherit; font-family: inherit; padding: 12px; border: 0; border-radius: 8px; background: var(--blue); color: #fff; cursor: pointer; }
+  button:focus-visible { outline: 3px solid var(--night); outline-offset: 2px; }
+  .err { color: var(--night); font: 14px "IBM Plex Mono", monospace; border: 1px dashed var(--blue); padding: 8px 10px; border-radius: 6px; display: none; }
+  .foot { background: var(--tint); padding: 10px 24px; font: 11px "IBM Plex Mono", monospace; color: var(--muted); letter-spacing: .06em; }
+</style>
+</head>
+<body>
+<div class="pass">
+  <div class="top">
+    <svg width="58" height="58" viewBox="0 0 200 200" role="img" aria-label="Pan Am">
+      <defs><clipPath id="d"><circle cx="100" cy="100" r="94"/></clipPath></defs>
+      <circle cx="100" cy="100" r="94" fill="#0063b2"/>
+      <g clip-path="url(#d)" fill="none" stroke="#fff" stroke-width="9">
+        <line x1="100" y1="0" x2="100" y2="200"/><ellipse cx="100" cy="100" rx="42" ry="98"/><ellipse cx="100" cy="100" rx="78" ry="98"/>
+        <path d="M-5 52 Q100 26 205 52"/><path d="M-5 148 Q100 174 205 148"/>
+      </g>
+      <g clip-path="url(#d)"><rect y="76" width="200" height="48" fill="#fff"/><rect y="84" width="200" height="32" fill="#0063b2"/></g>
+      <text x="100" y="112.5" text-anchor="middle" fill="#fff" textLength="168" lengthAdjust="spacingAndGlyphs"
+            style="font: 900 34px 'Archivo', Arial, sans-serif; font-stretch: 125%">PAN AM</text>
+    </svg>
+    <div><b>Pan Am</b><span>CREW SIGN-IN · OPS &amp; PAYROLL DESK</span></div>
+  </div>
+  <form method="post" action="/login">
+    <div class="err" id="err">Sign-in failed. Check the crew ID and password.</div>
+    <label>CREW ID <input name="username" autocomplete="username" autocapitalize="off" required autofocus></label>
+    <label>PASSWORD <input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Board</button>
+  </form>
+  <div class="foot">Fictional demo · not affiliated with Pan Am</div>
+</div>
+<script>if (location.search.includes("failed")) document.getElementById("err").style.display = "block";</script>
+</body>
+</html>

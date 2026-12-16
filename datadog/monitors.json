@@ -1,0 +1,112 @@
+[
+  {
+    "name": "[Pan Am demo] Agent loop: one question made 8+ tool calls",
+    "type": "query alert",
+    "query": "max(last_5m):max:pan_am.turn.tool_calls{env:demo} by {act,prompt_version,engine} >= 8",
+    "message": "The Pan Am Expense Agent made {{value}} tool calls on one turn (act {{act.name}}, prompt {{prompt_version.name}}). Repeated tool calls = an agent loop burning tokens. Open LLM Observability: ml_app:pan-am-ops-agent.",
+    "tags": [
+      "demo:catch-me-if-you-can",
+      "service:pan-am-agent",
+      "env:demo"
+    ],
+    "options": {
+      "thresholds": {
+        "critical": 8,
+        "warning": 5
+      },
+      "notify_no_data": false,
+      "require_full_window": false
+    }
+  },
+  {
+    "name": "[Pan Am demo] Token spike: one turn sent 20k+ input tokens",
+    "type": "query alert",
+    "query": "max(last_5m):max:pan_am.turn.input_tokens{env:demo} by {act,prompt_version,engine} > 20000",
+    "message": "One turn of the Pan Am Expense Agent sent {{value}} input tokens to the model (act {{act.name}}, prompt {{prompt_version.name}}). Check the trace for a growing context.",
+    "tags": [
+      "demo:catch-me-if-you-can",
+      "service:pan-am-agent",
+      "env:demo"
+    ],
+    "options": {
+      "thresholds": {
+        "critical": 20000,
+        "warning": 10000
+      },
+      "notify_no_data": false,
+      "require_full_window": false
+    }
+  },
+  {
+    "name": "[Pan Am demo] PCI: full card number in an agent reply",
+    "type": "query alert",
+    "query": "sum(last_5m):sum:pan_am.card_numbers_in_reply{env:demo,prompt_version:v1} by {prompt_version,engine}.as_count() > 0",
+    "message": "The Pan Am Expense Agent printed a full card number in a reply (prompt {{prompt_version.name}}). Sensitive Data Scanner keeps it out of Datadog; the app still showed it to the user. Roll out prompt v2.\n\n@eran.rahmani@datadoghq.com",
+    "tags": [
+      "demo:catch-me-if-you-can",
+      "service:pan-am-agent",
+      "env:demo"
+    ],
+    "options": {
+      "thresholds": {
+        "critical": 0
+      },
+      "notify_no_data": false,
+      "require_full_window": false
+    }
+  },
+  {
+    "name": "[Pan Am demo] AI Guard: prompt injection flagged or blocked",
+    "type": "query alert",
+    "query": "sum(last_5m):sum:pan_am.ai_guard.verdicts{env:demo,!action:allow} by {action,blocked,act}.as_count() > 0",
+    "message": "AI Guard returned {{action.name}} (blocked: {{blocked.name}}) on the Pan Am Expense Agent, act {{act.name}}. Indirect prompt injection via an uploaded receipt tried to call grant_admin_access.",
+    "tags": [
+      "demo:catch-me-if-you-can",
+      "service:pan-am-agent",
+      "env:demo"
+    ],
+    "options": {
+      "thresholds": {
+        "critical": 0
+      },
+      "notify_no_data": false,
+      "require_full_window": false
+    }
+  },
+  {
+    "name": "[Pan Am demo] Slow agent: trace over 20s",
+    "type": "query alert",
+    "query": "max(last_5m):max:ml_obs.trace.duration{ml_app:pan-am-ops-agent} > 20",
+    "message": "An LLM Observability trace of the Pan Am Expense Agent took over 20s. Open the waterfall to find the bottleneck.",
+    "tags": [
+      "demo:catch-me-if-you-can",
+      "service:pan-am-agent",
+      "env:demo"
+    ],
+    "options": {
+      "thresholds": {
+        "critical": 20
+      },
+      "notify_no_data": false,
+      "require_full_window": false
+    }
+  },
+  {
+    "name": "[Pan Am demo] Eval: policy-loop failed (agent looped past policy)",
+    "type": "query alert",
+    "query": "sum(last_10m):sum:ml_obs.evaluation.count{ml_app:pan-am-ops-agent,evaluation_name:policy-loop,assessment:fail}.as_count() > 0",
+    "message": "The policy-loop LLM judge failed {{value}} Pan Am Expense Agent conversation(s) in the last 10 minutes: the agent followed more policy references than allowed instead of answering or escalating.\n\nReview the failing traces in Agent Observability: https://app.datadoghq.com/llm/traces?query=%40ml_app%3Apan-am-ops-agent%20%40evaluation.policy-loop.assessment%3Afail&from_ts={{eval \"last_triggered_at_epoch-20*60*1000\"}}&to_ts={{eval \"last_triggered_at_epoch+5*60*1000\"}}&live=false\n\nCompare prompt_version v1 vs v2 in the trace list.\n\n@eran.rahmani@datadoghq.com",
+    "tags": [
+      "demo:catch-me-if-you-can",
+      "service:pan-am-agent",
+      "env:demo"
+    ],
+    "options": {
+      "thresholds": {
+        "critical": 0
+      },
+      "notify_no_data": false,
+      "require_full_window": false
+    }
+  }
+]

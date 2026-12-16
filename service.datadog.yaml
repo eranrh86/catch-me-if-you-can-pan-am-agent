@@ -1,0 +1,25 @@
+schema-version: v2.2
+dd-service: pan-am-agent
+team: ese-demos
+description: "Catch Me If You Can: Pan Am expense & compensation agent (Claude via Bedrock) instrumented with LLM Observability, AI Guard and Sensitive Data Scanner."
+application: catch-me-if-you-can
+tier: "4"
+lifecycle: experimental
+contacts:
+  - type: email
+    contact: eran.rahmani@datadoghq.com
+links:
+  - name: Source code
+    type: repo
+    provider: github
+    url: https://github.com/eranrh86/catch-me-if-you-can-pan-am-agent
+  - name: Demo guide
+    type: doc
+    url: https://github.com/eranrh86/catch-me-if-you-can-pan-am-agent/blob/main/DEMO_GUIDE.md
+integrations:
+  github:
+    repository-url: https://github.com/eranrh86/catch-me-if-you-can-pan-am-agent
+    provider: github
+tags:
+  - env:demo
+  - ml_app:pan-am-ops-agent

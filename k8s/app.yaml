@@ -1,0 +1,126 @@
+# Pan Am agent on eran-eks1. deploy.sh fills ${IMAGE}, ${ROLE_ARN}, ${CERT_ARN}, ${SOURCE_RANGES}, ${VERSION}.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pan-am-agent
+  labels:
+    owner: eran.rahmani
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pan-am-agent
+  namespace: pan-am-agent
+  annotations:
+    eks.amazonaws.com/role-arn: ${ROLE_ARN}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pan-am-agent
+  namespace: pan-am-agent
+  labels:
+    app: pan-am-agent
+    tags.datadoghq.com/service: pan-am-agent
+    tags.datadoghq.com/env: demo
+    tags.datadoghq.com/version: "${VERSION}"
+spec:
+  replicas: 1  # login sessions and conversations live in memory
+  selector:
+    matchLabels:
+      app: pan-am-agent
+  template:
+    metadata:
+      labels:
+        app: pan-am-agent
+        tags.datadoghq.com/service: pan-am-agent
+        tags.datadoghq.com/env: demo
+        tags.datadoghq.com/version: "${VERSION}"
+      annotations:
+        ad.datadoghq.com/pan-am-agent.logs: '[{"source":"python","service":"pan-am-agent"}]'
+    spec:
+      serviceAccountName: pan-am-agent
+      nodeSelector:
+        kubernetes.io/arch: arm64
+      containers:
+        - name: pan-am-agent
+          image: ${IMAGE}
+          ports:
+            - containerPort: 8000
+          # AI Guard's evaluator needs DD_API_KEY + DD_APP_KEY from the org the node Agent reports to. The secret
+          # (set-datadog-keys.sh) also carries DD_AI_GUARD_ENABLED=true, so without it AI Guard stays off cleanly.
+          envFrom:
+            - secretRef:
+                name: pan-am-agent-datadog
+                optional: true
+          env:
+            - name: LLM_MODE
+              value: bedrock
+            - name: AWS_REGION
+              value: us-east-1
+            - name: CLAUDE_MODEL
+              value: anthropic.claude-opus-5-5
+            - name: COOKIE_SECURE
+              value: "1"
+            - name: APP_USER
+              value: frank
+            - name: APP_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: pan-am-agent, key: APP_PASSWORD }
+            - name: DD_AGENT_HOST
+              valueFrom:
+                fieldRef: { fieldPath: status.hostIP }
+            - name: DD_SERVICE
+              valueFrom:
+                fieldRef: { fieldPath: "metadata.labels['tags.datadoghq.com/service']" }
+            - name: DD_ENV
+              valueFrom:
+                fieldRef: { fieldPath: "metadata.labels['tags.datadoghq.com/env']" }
+            - name: DD_VERSION
+              valueFrom:
+                fieldRef: { fieldPath: "metadata.labels['tags.datadoghq.com/version']" }
+            # Source Code Integration: links traces/LLM spans back to this repo and commit
+            - name: DD_GIT_REPOSITORY_URL
+              value: https://github.com/eranrh86/catch-me-if-you-can-pan-am-agent
+            - name: DD_GIT_COMMIT_SHA
+              value: "${GIT_SHA}"
+            - name: DD_LLMOBS_ENABLED
+              value: "1"
+            - name: DD_LLMOBS_ML_APP
+              value: pan-am-ops-agent
+            - name: DD_LOGS_INJECTION
+              value: "true"
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8000 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 250m, memory: 384Mi }
+            limits: { memory: 768Mi }
+---
+# Internet-facing NLB, HTTPS only, open to the listed source IPs only.
+apiVersion: v1
+kind: Service
+metadata:
+  name: pan-am-agent
+  namespace: pan-am-agent
+  annotations:
+    owner: eran.rahmani@datadoghq.com
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+    service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip
+    service.beta.kubernetes.io/aws-load-balancer-ssl-cert: ${CERT_ARN}
+    service.beta.kubernetes.io/aws-load-balancer-ssl-ports: "443"
+    service.beta.kubernetes.io/aws-load-balancer-target-group-attributes: preserve_client_ip.enabled=false
+    service.beta.kubernetes.io/aws-load-balancer-attributes: load_balancing.cross_zone.enabled=true
+    # One public subnet in every zone (1a-1f). Auto-discovery only finds the 1d subnet (the only one tagged
+    # kubernetes.io/role/elb), and an IP target in any other zone stays "NotInUse": the site times out.
+    service.beta.kubernetes.io/aws-load-balancer-subnets: subnet-0b36ad24f72520af1,subnet-0df4d118defe0bf53,subnet-042228d7e7e2f407e,subnet-027f640414f92b323,subnet-06df348c212cc439c,subnet-06b09d99503762ac6
+spec:
+  type: LoadBalancer
+  loadBalancerClass: eks.amazonaws.com/nlb
+  loadBalancerSourceRanges: ${SOURCE_RANGES}
+  selector:
+    app: pan-am-agent
+  ports:
+    - name: https
+      port: 443
+      targetPort: 8000
